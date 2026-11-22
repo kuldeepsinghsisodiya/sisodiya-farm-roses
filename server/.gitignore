@@ -1,4 +1,4 @@
-# Backend dependencies & environment secrets
+# Backend Dependencies & Secrets
 node_modules/
 .env
 .env.*

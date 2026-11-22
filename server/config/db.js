@@ -16,7 +16,7 @@ export const connectDB = async (customUri) => {
     isDbConnected = false;
     console.warn(`⚠️ MongoDB Connection Notice: Could not connect to MongoDB at "${uri}".`);
     console.warn(`👉 Details: ${error.message}`);
-    console.warn(`💡 Note: Ensure MongoDB is running locally (mongod) or provide a remote Atlas MONGO_URI in server/.env.`);
+    console.warn(`💡 Note: Ensure process.env.MONGO_URI is set with your MongoDB Atlas connection string.`);
     return null;
   }
 };

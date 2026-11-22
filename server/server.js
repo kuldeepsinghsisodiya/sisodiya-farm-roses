@@ -16,7 +16,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
-// Allow all origins for seamless cross-origin requests from Vercel frontend
+// Allow all origins so the Vercel frontend can connect smoothly
 app.use(cors({ origin: '*' }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
@@ -102,17 +102,17 @@ app.get('/', (req, res) => {
 // Start Server
 const startServer = async () => {
   // Connect to MongoDB using process.env.MONGO_URI
-  await connectDB(process.env.MONGO_URI);
+  const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/sisodiya_farm_roses';
+  await connectDB(mongoUri);
   await cleanDummyProducts();
 
   app.listen(PORT, () => {
     console.log(`\n======================================================`);
-    console.log(`🌹 Sisodiya Farm Roses Backend Server (Clean Mode)`);
+    console.log(`🌹 Sisodiya Farm Roses Backend Server (Render Ready)`);
     console.log(`📍 Origin: Dungarpur, Rajasthan, India (500–1000 daily roses)`);
     console.log(`🚀 API Running on: http://localhost:${PORT}`);
     console.log(`📋 Health Check:   http://localhost:${PORT}/api/health`);
-    console.log(`🌐 Allowed CORS:   All origins allowed (cors({ origin: '*' }))`);
-    console.log(`📡 MongoDB URI:   ${process.env.MONGO_URI ? 'Connected via process.env.MONGO_URI' : 'Defaulting to local mongodb://127.0.0.1:27017/sisodiya_farm_roses'}`);
+    console.log(`🌿 Database URI:   ${process.env.MONGO_URI ? 'Connected via process.env.MONGO_URI' : 'Defaulting to local mongodb://127.0.0.1:27017/sisodiya_farm_roses'}`);
     console.log(`🔑 Admin PIN:      ${process.env.ADMIN_PIN || '1234'}`);
     console.log(`======================================================\n`);
   });

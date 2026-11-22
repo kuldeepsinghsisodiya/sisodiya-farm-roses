@@ -1,5 +1,6 @@
-# Dependencies (frontend & backend)
+# Dependencies (Frontend & Backend)
 node_modules/
+server/node_modules/
 **/node_modules/
 /.pnp
 .pnp.js
@@ -10,7 +11,7 @@ dist-ssr/
 build/
 *.local
 
-# Environment variables & secret credentials (frontend & backend - NEVER push to GitHub)
+# Environment variables & secret credentials (NEVER push to GitHub)
 .env
 .env.*
 !.env.example
