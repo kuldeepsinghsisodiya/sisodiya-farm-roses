@@ -1,0 +1,68 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        forest: {
+          50: '#f2f7f4',
+          100: '#e1ede6',
+          200: '#c5dcd0',
+          300: '#9bc2b0',
+          400: '#6ea38c',
+          500: '#4a856e',
+          600: '#33624e',
+          700: '#254b3c',
+          800: '#1b382d',
+          900: '#132820',
+          950: '#091510',
+        },
+        rose: {
+          50: '#fff1f2',
+          100: '#ffe4e6',
+          200: '#fecdd3',
+          300: '#fda4af',
+          400: '#fb7185',
+          500: '#e11d48',
+          600: '#be123c',
+          700: '#9f1239',
+          800: '#83142e',
+          900: '#641024',
+          950: '#3d0412',
+        },
+        cream: {
+          50: '#fdfcf9',
+          100: '#faf7f0',
+          200: '#f4eee1',
+          300: '#ebe1ce',
+          400: '#decab1',
+          500: '#ceb292',
+          600: '#b89674',
+          700: '#9b7b5b',
+          800: '#7f634b',
+          900: '#68513e',
+        },
+        gold: {
+          50: '#fbf8ee',
+          100: '#f6efd4',
+          200: '#eddcaa',
+          300: '#e1c379',
+          400: '#d5aa4f',
+          500: '#c59231',
+          600: '#ad7827',
+          700: '#8a5922',
+          800: '#724722',
+          900: '#603b20',
+        },
+      },
+      fontFamily: {
+        serif: ['"Playfair Display"', 'Cormorant Garamond', 'Georgia', 'serif'],
+        sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+      },
+    },
+  },
+  plugins: [],
+}

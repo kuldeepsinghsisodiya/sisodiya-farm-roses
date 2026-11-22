@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  
+  body {
+    background-color: #faf7f2;
+    color: #17241e;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, .font-serif-luxury {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f4eee1;
+}
+::-webkit-scrollbar-thumb {
+  background: #c59231;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ad7827;
+}
+
+/* Subtle luxury glow and animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.4s ease-out forwards;
+}
+
+/* Glass effect */
+.glass-nav {
+  background: rgba(250, 247, 242, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-dark {
+  background: rgba(20, 40, 29, 0.95);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Luxury Royal Rajasthan Glow Effects & Micro-Interactions */
+.luxury-btn-crimson {
+  background: linear-gradient(135deg, #8B1E3F 0%, #9F1239 50%, #641024 100%);
+  box-shadow: 0 4px 18px rgba(139, 30, 63, 0.38);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.luxury-btn-crimson:hover {
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: 0 0 32px rgba(225, 29, 72, 0.55), 0 0 14px rgba(212, 175, 55, 0.45);
+}
+
+.luxury-btn-wholesale {
+  background: rgba(20, 40, 29, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 18px rgba(20, 40, 29, 0.5);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.luxury-btn-wholesale:hover {
+  transform: translateY(-3px) scale(1.02);
+  background: rgba(27, 56, 45, 0.95);
+  box-shadow: 0 0 28px rgba(212, 175, 55, 0.5), 0 0 12px rgba(20, 40, 29, 0.7);
+}
+
+.glass-metric-card {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-metric-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(251, 191, 36, 0.45);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.4), 0 0 16px rgba(212, 175, 55, 0.2);
+}

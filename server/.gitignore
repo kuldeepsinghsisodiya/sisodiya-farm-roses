@@ -1,0 +1,5 @@
+# Backend dependencies & environment secrets
+node_modules/
+.env
+.env.*
+!.env.example

@@ -1,0 +1,44 @@
+# Dependencies (frontend & backend)
+node_modules/
+**/node_modules/
+/.pnp
+.pnp.js
+
+# Production build output
+dist/
+dist-ssr/
+build/
+*.local
+
+# Environment variables & secret credentials (frontend & backend - NEVER push to GitHub)
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs & debugging
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Temporary test scripts
+test-*.cjs
