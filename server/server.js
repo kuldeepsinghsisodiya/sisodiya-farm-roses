@@ -90,7 +90,7 @@ app.get('/', (req, res) => {
             <li><code>GET /api/products</code> - Catalog of genuine roses</li>
             <li><code>GET /api/orders</code> - Retail & wholesale orders</li>
             <li><code>POST /api/orders</code> - Place new order</li>
-            <li><code>POST /api/admin/login</code> - Farm owner portal login (PIN: 1234)</li>
+            <li><code>POST /api/admin/login</code> - Farm owner portal authentication</li>
             <li><code>GET /api/health</code> - System & DB status</li>
           </ul>
         </div>

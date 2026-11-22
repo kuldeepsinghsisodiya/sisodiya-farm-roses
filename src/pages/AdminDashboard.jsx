@@ -189,7 +189,7 @@ export const AdminDashboard = () => {
         showNotify('Authenticated! Welcome Sisodiya Farm Owner.');
       }
     } catch (err) {
-      setLoginError(err.message || 'Incorrect PIN. Try 1234.');
+      setLoginError(err.message || 'Incorrect PIN code. Please enter the valid farm manager PIN.');
     } finally {
       setIsLoading(false);
     }
@@ -421,7 +421,7 @@ export const AdminDashboard = () => {
                 className="w-full text-center tracking-[0.5em] text-2xl font-mono py-3 bg-[#faf7f0] border-2 border-[#decab1] rounded-2xl focus:outline-none focus:border-[#83142e] text-[#132820]"
               />
               <span className="text-[11px] text-[#7f634b] mt-1.5 block">
-                Default Owner PIN: <strong className="text-[#132820]">1234</strong>
+                Enter your authorized farm administrator PIN to continue
               </span>
             </div>
 
