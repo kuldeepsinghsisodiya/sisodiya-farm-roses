@@ -77,6 +77,25 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
+// Return JSON for any unmatched /api/* route instead of Express default HTML 404
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// JSON error handler for API errors
+app.use((err, req, res, next) => {
+  if (req.originalUrl.startsWith('/api')) {
+    return res.status(err.status || 500).json({
+      success: false,
+      message: err.message || 'Internal server error',
+    });
+  }
+  return next(err);
+});
+
 // Root welcome endpoint
 app.get('/', (req, res) => {
   res.send(`

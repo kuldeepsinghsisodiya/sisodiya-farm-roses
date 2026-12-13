@@ -1,8 +1,47 @@
 // API Service for Sisodiya Farm Roses
 // Communicates with Node.js/Express/MongoDB backend on Render or localhost
-const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const RAW_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').trim();
 const CLEAN_BASE = RAW_API_URL.replace(/\/+$/, '');
 const API_BASE_URL = CLEAN_BASE.endsWith('/api') ? CLEAN_BASE : `${CLEAN_BASE}/api`;
+
+/**
+ * Safely parse JSON responses so HTML error pages (e.g., Render 404/502 during deploy)
+ * produce a clear message instead of "Unexpected token '<' is not valid JSON".
+ */
+const parseJsonSafely = async (res, fallbackMessage) => {
+  const contentType = res.headers.get('content-type') || '';
+  const text = await res.text();
+
+  if (!contentType.includes('application/json')) {
+    const trimmed = text.trim();
+    if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html') || trimmed.startsWith('<')) {
+      const err = new Error(
+        `Backend returned HTML (HTTP ${res.status}) instead of JSON. If Render is redeploying, please wait ~30 seconds and click Retry Load.`
+      );
+      err.status = res.status;
+      throw err;
+    }
+  }
+
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      const err = new Error(fallbackMessage || `Invalid response from server (HTTP ${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+  }
+
+  if (!res.ok) {
+    const err = new Error(data.message || fallbackMessage || `Request failed (HTTP ${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+
+  return data;
+};
 
 /**
  * Check backend connection and MongoDB status
@@ -460,12 +499,7 @@ export const fetchCrmCustomers = async (token) => {
     },
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    const err = new Error(data.message || 'Failed to fetch CRM customers');
-    err.status = res.status;
-    throw err;
-  }
+  const data = await parseJsonSafely(res, 'Failed to fetch CRM customers');
   return data.data || [];
 };
 
@@ -483,12 +517,7 @@ export const fetchCrmLeads = async (token, params = {}) => {
     },
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    const err = new Error(data.message || 'Failed to fetch bulk leads');
-    err.status = res.status;
-    throw err;
-  }
+  const data = await parseJsonSafely(res, 'Failed to fetch bulk leads');
   return data.data || [];
 };
 
@@ -505,8 +534,7 @@ export const createCrmLead = async (leadData, token) => {
     body: JSON.stringify(leadData),
   });
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Failed to create inquiry lead');
+  const data = await parseJsonSafely(res, 'Failed to create inquiry lead');
   return data.data;
 };
 
@@ -523,8 +551,7 @@ export const updateCrmLead = async (id, updates, token) => {
     body: JSON.stringify(updates),
   });
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Failed to update lead');
+  const data = await parseJsonSafely(res, 'Failed to update lead');
   return data.data;
 };
 
@@ -539,7 +566,5 @@ export const deleteCrmLead = async (id, token) => {
     },
   });
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Failed to delete lead');
-  return data;
+  return await parseJsonSafely(res, 'Failed to delete lead');
 };
