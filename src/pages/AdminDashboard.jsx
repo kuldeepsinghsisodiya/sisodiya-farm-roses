@@ -31,7 +31,12 @@ import {
   AlertOctagon,
   Camera,
   UploadCloud,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Users,
+  UserCheck,
+  Briefcase,
+  Sparkles,
+  FileText
 } from 'lucide-react';
 import { 
   adminLogin, 
@@ -44,9 +49,78 @@ import {
   updateProduct,
   updateStockQuick,
   addProduct,
-  deleteProduct
+  deleteProduct,
+  fetchCrmCustomers,
+  fetchCrmLeads,
+  createCrmLead,
+  updateCrmLead,
+  deleteCrmLead
 } from '../services/api';
 import { Badge } from '../components/common/Badge';
+
+const LEAD_EVENT_TYPES = ['Wedding / Event', 'Temple / Daily', 'Florist Bulk', 'Other'];
+
+const LEAD_STATUS_OPTIONS = [
+  'New Inquiry',
+  'Rate Quoted',
+  'Advance Paid',
+  'Delivered',
+  'Lost',
+];
+
+const LEAD_STATUS_STYLES = {
+  'New Inquiry': 'bg-amber-50 text-amber-900 border-amber-300',
+  'Rate Quoted': 'bg-blue-50 text-blue-900 border-blue-300',
+  'Advance Paid': 'bg-emerald-50 text-emerald-900 border-emerald-300',
+  'Delivered': 'bg-[#132820] text-[#eed37c] border-[#254b3c]',
+  'Lost': 'bg-rose-50 text-rose-800 border-rose-300',
+};
+
+/**
+ * Format Indian phone number into clean wa.me/91<10digits> URL with pre-filled message
+ */
+const buildIndiaWhatsAppUrl = (phone, message) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  let waNumber = '';
+  if (digits.length === 10) {
+    waNumber = `91${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    waNumber = `91${digits.slice(1)}`;
+  } else if (digits.length >= 12 && digits.startsWith('91')) {
+    waNumber = digits.slice(0, 12);
+  } else if (digits.length > 10) {
+    waNumber = `91${digits.slice(-10)}`;
+  } else {
+    waNumber = digits;
+  }
+  return `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
+};
+
+/**
+ * Calculate human-readable days since last order
+ */
+const getDaysSinceOrderInfo = (dateInput) => {
+  if (!dateInput) return { days: null, label: 'N/A', formattedDate: 'N/A' };
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return { days: null, label: 'N/A', formattedDate: 'N/A' };
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfOrder = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.max(0, Math.round((startOfToday - startOfOrder) / (1000 * 60 * 60 * 24)));
+
+  let label = `${diffDays} days ago`;
+  if (diffDays === 0) label = 'Today';
+  else if (diffDays === 1) label = '1 day ago';
+
+  const formattedDate = date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  return { days: diffDays, label, formattedDate };
+};
 
 /**
  * Client-side image compressor using HTML5 Canvas
@@ -104,10 +178,29 @@ export const AdminDashboard = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   // Dashboard Data
-  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'inventory' | 'new-product'
+  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'inventory' | 'new-product' | 'crm-customers' | 'crm-leads'
   const [stats, setStats] = useState(null);
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
+  const [crmCustomers, setCrmCustomers] = useState([]);
+  const [crmCustomerSearch, setCrmCustomerSearch] = useState('');
+  const [crmError, setCrmError] = useState('');
+  const [crmLeads, setCrmLeads] = useState([]);
+  const [leadStatusFilter, setLeadStatusFilter] = useState('All');
+  const [leadSearchQuery, setLeadSearchQuery] = useState('');
+  const [showNewLeadForm, setShowNewLeadForm] = useState(true);
+  const [isSubmittingLead, setIsSubmittingLead] = useState(false);
+  const [newLead, setNewLead] = useState({
+    customerName: '',
+    phone: '',
+    location: 'Dungarpur',
+    eventType: 'Wedding / Event',
+    estimatedQty: '',
+    eventDate: '',
+    quotedAmount: '',
+    status: 'New Inquiry',
+    notes: '',
+  });
   const [orderStatusFilter, setOrderStatusFilter] = useState('All');
   const [orderTypeFilter, setOrderTypeFilter] = useState('all');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('All'); // 'All' | 'Pending Verification' | 'Paid' | 'COD'
@@ -158,16 +251,42 @@ export const AdminDashboard = () => {
 
   const loadDashboardData = async () => {
     setRefreshing(true);
+    setCrmError('');
     try {
-      const [statsData, ordersData, productsData] = await Promise.all([
-        fetchAdminStats(token).catch(() => null),
-        fetchAdminOrders(token).catch(() => []),
-        fetchProducts().catch(() => []),
+      const results = await Promise.allSettled([
+        fetchAdminStats(token),
+        fetchAdminOrders(token),
+        fetchProducts(),
+        fetchCrmCustomers(token),
+        fetchCrmLeads(token),
       ]);
 
-      if (statsData) setStats(statsData);
-      if (ordersData) setOrders(ordersData);
-      if (productsData) setProducts(productsData);
+      const [statsRes, ordersRes, productsRes, customersRes, leadsRes] = results;
+
+      // If any protected endpoint rejects with 401 (expired/invalid JWT), force clean PIN re-login
+      const authFailure = [statsRes, customersRes, leadsRes].find(
+        (r) => r.status === 'rejected' && r.reason?.status === 401
+      );
+      if (authFailure) {
+        localStorage.removeItem('sfr_admin_token');
+        setToken('');
+        setLoginError('Admin session expired. Please enter your PIN to continue.');
+        return;
+      }
+
+      if (statsRes.status === 'fulfilled' && statsRes.value) setStats(statsRes.value);
+      if (ordersRes.status === 'fulfilled' && ordersRes.value) setOrders(ordersRes.value);
+      if (productsRes.status === 'fulfilled' && productsRes.value) setProducts(productsRes.value);
+
+      if (customersRes.status === 'fulfilled') {
+        setCrmCustomers(customersRes.value || []);
+      } else {
+        setCrmError(customersRes.reason?.message || 'Unable to load CRM customers.');
+      }
+
+      if (leadsRes.status === 'fulfilled') {
+        setCrmLeads(leadsRes.value || []);
+      }
     } catch (e) {
       console.error('Error loading admin data:', e);
     } finally {
@@ -370,6 +489,87 @@ export const AdminDashboard = () => {
       showNotify(err.message || 'Failed to add product', 'error');
     }
   };
+
+  // CRM Lead Handlers
+  const handleCreateLead = async (e) => {
+    e.preventDefault();
+    if (!newLead.customerName.trim() || !newLead.phone.trim()) {
+      showNotify('Please enter customer name and phone number', 'error');
+      return;
+    }
+
+    setIsSubmittingLead(true);
+    try {
+      const created = await createCrmLead(newLead, token);
+      setCrmLeads((prev) => [created, ...prev]);
+      setNewLead({
+        customerName: '',
+        phone: '',
+        location: 'Dungarpur',
+        eventType: 'Wedding / Event',
+        estimatedQty: '',
+        eventDate: '',
+        quotedAmount: '',
+        status: 'New Inquiry',
+        notes: '',
+      });
+      showNotify(`Inquiry for ${created.customerName} added to Bulk Leads!`);
+    } catch (err) {
+      showNotify(err.message || 'Failed to save inquiry lead', 'error');
+    } finally {
+      setIsSubmittingLead(false);
+    }
+  };
+
+  const handleLeadStatusChange = async (leadId, newStatus) => {
+    try {
+      const updated = await updateCrmLead(leadId, { status: newStatus }, token);
+      setCrmLeads((prev) =>
+        prev.map((l) => (l._id === leadId || l.id === leadId ? updated : l))
+      );
+      showNotify(`Lead status updated to "${newStatus}"`);
+    } catch (err) {
+      showNotify(err.message || 'Failed to update lead status', 'error');
+    }
+  };
+
+  const handleDeleteLead = async (leadId, customerName) => {
+    if (!window.confirm(`Remove bulk inquiry for ${customerName || 'this lead'}?`)) return;
+    try {
+      await deleteCrmLead(leadId, token);
+      setCrmLeads((prev) => prev.filter((l) => l._id !== leadId && l.id !== leadId));
+      showNotify('Lead removed from Bulk Leads.');
+    } catch (err) {
+      showNotify(err.message || 'Failed to delete lead', 'error');
+    }
+  };
+
+  // Filtered CRM Customers
+  const filteredCrmCustomers = crmCustomers.filter((c) => {
+    if (!crmCustomerSearch.trim()) return true;
+    const q = crmCustomerSearch.toLowerCase().trim();
+    return (
+      c.name?.toLowerCase().includes(q) ||
+      c.phone?.toLowerCase().includes(q) ||
+      c.address?.toLowerCase().includes(q)
+    );
+  });
+
+  const repeatBuyersCount = crmCustomers.filter((c) => (c.totalOrders || 0) >= 2).length;
+
+  // Filtered CRM Bulk Leads
+  const filteredCrmLeads = crmLeads.filter((l) => {
+    const matchesStatus = leadStatusFilter === 'All' || l.status === leadStatusFilter;
+    const q = leadSearchQuery.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      l.customerName?.toLowerCase().includes(q) ||
+      l.phone?.toLowerCase().includes(q) ||
+      l.location?.toLowerCase().includes(q) ||
+      l.eventType?.toLowerCase().includes(q) ||
+      l.notes?.toLowerCase().includes(q);
+    return matchesStatus && matchesSearch;
+  });
 
   // Filtered orders list
   const filteredOrders = orders.filter((o) => {
@@ -617,6 +817,30 @@ export const AdminDashboard = () => {
         >
           <Plus className="w-4 h-4" />
           <span>+ Add Harvest Variety</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('crm-customers')}
+          className={`px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-t-xl text-xs sm:text-sm font-bold min-h-[44px] tracking-wide transition-all shrink-0 flex items-center gap-1.5 sm:gap-2 ${
+            activeTab === 'crm-customers'
+              ? 'bg-white text-[#83142e] border-t-2 border-x border-[#decab1] shadow-sm'
+              : 'text-[#68513e] hover:text-[#132820]'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Customers (CRM) ({crmCustomers.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('crm-leads')}
+          className={`px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-t-xl text-xs sm:text-sm font-bold min-h-[44px] tracking-wide transition-all shrink-0 flex items-center gap-1.5 sm:gap-2 ${
+            activeTab === 'crm-leads'
+              ? 'bg-white text-[#83142e] border-t-2 border-x border-[#decab1] shadow-sm'
+              : 'text-[#68513e] hover:text-[#132820]'
+          }`}
+        >
+          <Briefcase className="w-4 h-4" />
+          <span>Bulk Leads ({crmLeads.length})</span>
         </button>
       </div>
 
@@ -1513,6 +1737,519 @@ export const AdminDashboard = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* -------------------------------------------------------- */}
+      {/* TAB 4: CUSTOMERS (CRM) */}
+      {/* -------------------------------------------------------- */}
+      {activeTab === 'crm-customers' && (
+        <div className="space-y-6">
+          {/* CRM Summary Stats */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#decab1] shadow-sm space-y-1">
+              <div className="flex items-center justify-between text-[#132820]">
+                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#7f634b]">
+                  Total Customers
+                </span>
+                <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[#83142e]" />
+              </div>
+              <p className="font-serif text-2xl sm:text-3xl font-bold text-[#132820]">
+                {crmCustomers.length}
+              </p>
+              <span className="text-[10px] text-[#7f634b] block">
+                Unique verified phone buyers
+              </span>
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#decab1] shadow-sm space-y-1">
+              <div className="flex items-center justify-between text-[#132820]">
+                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#7f634b]">
+                  Repeat Buyers
+                </span>
+                <UserCheck className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700" />
+              </div>
+              <p className="font-serif text-2xl sm:text-3xl font-bold text-emerald-800">
+                {repeatBuyersCount}
+              </p>
+              <span className="text-[10px] text-emerald-800 font-semibold block">
+                2+ orders (Regular Buyers)
+              </span>
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#decab1] shadow-sm space-y-1 col-span-2 lg:col-span-2 flex flex-col justify-center">
+              <label className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#7f634b] mb-1.5 block">
+                Search Customer Directory
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  placeholder="Search by customer name, phone number, or city..."
+                  value={crmCustomerSearch}
+                  onChange={(e) => setCrmCustomerSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2.5 min-h-[44px] text-xs sm:text-sm bg-[#faf7f0] border border-[#decab1] rounded-xl focus:outline-none focus:border-[#83142e]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Customers Cards List */}
+          {crmError && (
+            <div className="bg-rose-50 border border-rose-300 text-rose-900 p-4 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
+                <span>{crmError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={loadDashboardData}
+                className="min-h-[36px] px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold uppercase tracking-wider shrink-0"
+              >
+                Retry Load
+              </button>
+            </div>
+          )}
+
+          {filteredCrmCustomers.length === 0 ? (
+            <div className="bg-white p-10 sm:p-14 rounded-3xl border border-[#decab1] text-center space-y-2 shadow-sm">
+              <Users className="w-10 h-10 text-stone-300 mx-auto" />
+              <p className="font-serif font-bold text-base text-[#132820]">
+                No matching customers found
+              </p>
+              <p className="text-xs text-[#7f634b]">
+                Completed and active customer orders automatically populate your CRM directory here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredCrmCustomers.map((cust) => {
+                const isRegular = (cust.totalOrders || 0) >= 2;
+                const lastOrderInfo = getDaysSinceOrderInfo(cust.lastOrderDate);
+                const followUpMsg = `Namaste ${cust.name || 'ji'}! 🌹 Sisodiya Farm Roses (Dungarpur) se bol rahe hain. Aaj subah 5 baje ka fresh royal red rose harvest ready hai! Agar aapko puja, event ya ghar ke liye taaza gulab chahiye ho to batayein, direct farm rate par dispatch kar denge. 🙏`;
+                const waUrl = buildIndiaWhatsAppUrl(cust.phone, followUpMsg);
+
+                return (
+                  <div
+                    key={cust.phone}
+                    className="bg-white rounded-2xl p-4 sm:p-5 border border-[#decab1] shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2 border-b border-[#f4eee1] pb-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="font-serif font-bold text-base text-[#132820] truncate">
+                              {cust.name || 'Valued Buyer'}
+                            </h3>
+                            {isRegular && (
+                              <Badge variant="gold" className="text-[10px]">
+                                Regular Buyer
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-xs text-[#68513e] mt-1 font-mono break-all">
+                            <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>{cust.phone}</span>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="text-[10px] uppercase font-bold text-[#9b7b5b] block">
+                            Lifetime Spend
+                          </span>
+                          <span className="font-serif text-lg font-bold text-[#83142e]">
+                            ₹{(cust.totalSpent || 0).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Address & Metrics */}
+                      <div className="bg-[#faf7f0] p-3 rounded-xl border border-[#decab1]/60 text-xs space-y-2">
+                        <div className="flex items-start gap-1.5 text-[#68513e]">
+                          <MapPin className="w-3.5 h-3.5 text-[#83142e] shrink-0 mt-0.5" />
+                          <span className="leading-snug break-words">
+                            {cust.address || 'Address not provided'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-[#decab1]/40">
+                          <div>
+                            <span className="text-[10px] uppercase text-[#9b7b5b] block">
+                              Total Orders
+                            </span>
+                            <span className="font-bold text-[#132820]">
+                              {cust.totalOrders} {cust.totalOrders === 1 ? 'Order' : 'Orders'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] uppercase text-[#9b7b5b] block">
+                              Last Ordered
+                            </span>
+                            <span className="font-bold text-[#132820]">
+                              {lastOrderInfo.label}
+                            </span>
+                            <span className="text-[10px] text-[#7f634b] block">
+                              {lastOrderInfo.formattedDate}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 1-Click WhatsApp Follow-up */}
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[44px] bg-[#25D366] hover:bg-[#20ba59] text-white px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.98]"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>WhatsApp Follow-up</span>
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* -------------------------------------------------------- */}
+      {/* TAB 5: BULK LEADS */}
+      {/* -------------------------------------------------------- */}
+      {activeTab === 'crm-leads' && (
+        <div className="space-y-6">
+          {/* Quick New Inquiry Form Card */}
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-[#decab1] shadow-sm overflow-hidden">
+            <div className="bg-[#132820] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg sm:text-xl font-bold text-[#faf7f0] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#c59231]" />
+                  <span>Bulk & Event Leads Desk</span>
+                </h2>
+                <p className="text-[11px] sm:text-xs text-[#c5dcd0]">
+                  Log wedding decorators, temple supplies & florist crates so no inquiry is missed.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewLeadForm((prev) => !prev)}
+                className="min-h-[44px] px-3.5 py-2 bg-[#c59231] hover:bg-[#b58325] text-stone-950 rounded-xl text-xs font-bold uppercase tracking-wider transition shrink-0 flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{showNewLeadForm ? 'Hide Form' : 'New Inquiry'}</span>
+              </button>
+            </div>
+
+            {showNewLeadForm && (
+              <form onSubmit={handleCreateLead} className="p-4 sm:p-6 space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Customer / Client Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Ramesh Decorator / Mandir Trust"
+                      value={newLead.customerName}
+                      onChange={(e) => setNewLead({ ...newLead, customerName: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Phone / WhatsApp *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      placeholder="10-digit mobile number"
+                      value={newLead.phone}
+                      onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Location / City
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Dungarpur"
+                      value={newLead.location}
+                      onChange={(e) => setNewLead({ ...newLead, location: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Event / Order Type
+                    </label>
+                    <select
+                      value={newLead.eventType}
+                      onChange={(e) => setNewLead({ ...newLead, eventType: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    >
+                      {LEAD_EVENT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Estimated Quantity
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 500 stems / 15 kg"
+                      value={newLead.estimatedQty}
+                      onChange={(e) => setNewLead({ ...newLead, estimatedQty: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Event / Delivery Date
+                    </label>
+                    <input
+                      type="date"
+                      value={newLead.eventDate}
+                      onChange={(e) => setNewLead({ ...newLead, eventDate: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Quoted Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 4500"
+                      value={newLead.quotedAmount}
+                      onChange={(e) => setNewLead({ ...newLead, quotedAmount: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Initial Status
+                    </label>
+                    <select
+                      value={newLead.status}
+                      onChange={(e) => setNewLead({ ...newLead, status: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    >
+                      {LEAD_STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#132820] mb-1">
+                      Notes / Requirements
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Morning 5 AM pickup, red long stems"
+                      value={newLead.notes}
+                      onChange={(e) => setNewLead({ ...newLead, notes: e.target.value })}
+                      className="w-full bg-[#faf7f0] border border-[#decab1] rounded-xl p-2.5 min-h-[44px] focus:outline-none focus:border-[#83142e]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={isSubmittingLead}
+                    className="w-full sm:w-auto min-h-[44px] bg-[#83142e] hover:bg-[#9f1239] disabled:opacity-50 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition shadow-md active:scale-[0.98] flex items-center justify-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isSubmittingLead ? 'Saving Inquiry...' : 'Save New Inquiry'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Lead Filters Bar */}
+          <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-[#decab1] shadow-sm flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              <span className="text-[11px] font-bold uppercase text-[#7f634b] mr-1">Stage:</span>
+              {['All', ...LEAD_STATUS_OPTIONS].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setLeadStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] transition ${
+                    leadStatusFilter === st
+                      ? 'bg-[#132820] text-[#eed37c]'
+                      : 'bg-[#faf7f0] text-[#68513e] hover:bg-[#f4eee1]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-56">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                placeholder="Search lead name, phone..."
+                value={leadSearchQuery}
+                onChange={(e) => setLeadSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 text-xs bg-[#faf7f0] border border-[#decab1] rounded-xl focus:outline-none min-h-[40px]"
+              />
+            </div>
+          </div>
+
+          {/* Bulk Leads Cards Grid */}
+          {filteredCrmLeads.length === 0 ? (
+            <div className="bg-white p-10 sm:p-14 rounded-3xl border border-[#decab1] text-center space-y-2 shadow-sm">
+              <Briefcase className="w-10 h-10 text-stone-300 mx-auto" />
+              <p className="font-serif font-bold text-base text-[#132820]">
+                No bulk inquiries found
+              </p>
+              <p className="text-xs text-[#7f634b]">
+                Use the New Inquiry form above to record wedding, temple, or florist bulk inquiries.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredCrmLeads.map((lead) => {
+                const leadId = lead._id || lead.id;
+                const leadMsg = `Namaste ${lead.customerName || 'ji'}! 🌹 Sisodiya Farm Roses (Dungarpur) se bol rahe hain. Aapki ${lead.eventType || 'Bulk Rose'} requirement${lead.estimatedQty ? ` (${lead.estimatedQty})` : ''} ke liye fresh farm rate quote aur harvest details share kar rahe hain. Batayein kab deliver karna hai? 🙏`;
+                const leadWaUrl = buildIndiaWhatsAppUrl(lead.phone, leadMsg);
+
+                return (
+                  <div
+                    key={leadId}
+                    className="bg-white rounded-2xl p-4 sm:p-5 border border-[#decab1] shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2 border-b border-[#f4eee1] pb-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="forest" className="text-[10px]">
+                              {lead.eventType || 'Wedding / Event'}
+                            </Badge>
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                LEAD_STATUS_STYLES[lead.status] || LEAD_STATUS_STYLES['New Inquiry']
+                              }`}
+                            >
+                              {lead.status}
+                            </span>
+                          </div>
+                          <h3 className="font-serif font-bold text-base text-[#132820] mt-1.5 truncate">
+                            {lead.customerName}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#68513e] mt-1">
+                            <span className="flex items-center gap-1 font-mono break-all">
+                              <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              {lead.phone}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-[#83142e] shrink-0" />
+                              {lead.location || 'Dungarpur'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="text-[10px] uppercase font-bold text-[#9b7b5b] block">
+                            Quoted Rate
+                          </span>
+                          <span className="font-serif text-lg font-bold text-[#83142e]">
+                            {lead.quotedAmount > 0
+                              ? `₹${Number(lead.quotedAmount).toLocaleString('en-IN')}`
+                              : 'Pending'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Lead Details Box */}
+                      <div className="bg-[#faf7f0] p-3 rounded-xl border border-[#decab1]/60 text-xs space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[#68513e]">
+                          <span className="flex items-center gap-1.5">
+                            <Flower2 className="w-3.5 h-3.5 text-[#83142e] shrink-0" />
+                            <span>
+                              Qty: <strong>{lead.estimatedQty || 'Not specified'}</strong>
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-[#c59231] shrink-0" />
+                            <span>
+                              Date: <strong>{lead.eventDate || 'Flexible'}</strong>
+                            </span>
+                          </span>
+                        </div>
+                        {lead.notes && (
+                          <p className="text-[11px] italic text-[#8a5922] pt-1 border-t border-[#decab1]/40 flex items-start gap-1.5">
+                            <FileText className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>"{lead.notes}"</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Lead Actions Footer: Status Dropdown + 1-Click WhatsApp + Delete */}
+                    <div className="pt-2 border-t border-[#f4eee1] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="flex-1">
+                        <select
+                          aria-label={`Update status for ${lead.customerName}`}
+                          value={lead.status}
+                          onChange={(e) => handleLeadStatusChange(leadId, e.target.value)}
+                          className="w-full min-h-[44px] bg-[#faf7f0] border border-[#decab1] rounded-xl px-3 py-2 text-xs font-bold text-[#132820] focus:outline-none focus:border-[#83142e]"
+                        >
+                          {LEAD_STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              Status: {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={leadWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 sm:flex-initial min-h-[44px] bg-[#25D366] hover:bg-[#20ba59] text-white px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+                        >
+                          <MessageCircle className="w-4 h-4 shrink-0" />
+                          <span>WhatsApp</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLead(leadId, lead.customerName)}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#decab1] text-stone-400 hover:text-red-600 hover:border-red-300 transition"
+                          title="Delete Lead"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

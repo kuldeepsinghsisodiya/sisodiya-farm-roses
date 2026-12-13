@@ -104,7 +104,11 @@ export const fetchAdminStats = async (token) => {
     });
 
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Failed to fetch admin stats');
+    if (!res.ok) {
+      const err = new Error(data.message || 'Failed to fetch admin stats');
+      err.status = res.status;
+      throw err;
+    }
     return data.stats;
   } catch (error) {
     throw error;
@@ -438,4 +442,104 @@ export const trackOrderPublic = async ({ orderId, phone }) => {
   } catch (error) {
     throw error;
   }
+};
+
+/**
+ * ============================================================
+ * ADMIN CRM MODULE (Customers Aggregation & Bulk Event Leads)
+ * ============================================================
+ */
+
+/**
+ * Fetch aggregated customers from Order collection (Admin protected)
+ */
+export const fetchCrmCustomers = async (token) => {
+  const res = await fetch(`${API_BASE_URL}/crm/customers`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(data.message || 'Failed to fetch CRM customers');
+    err.status = res.status;
+    throw err;
+  }
+  return data.data || [];
+};
+
+/**
+ * Fetch all bulk/event inquiry leads (Admin protected)
+ */
+export const fetchCrmLeads = async (token, params = {}) => {
+  const query = new URLSearchParams();
+  if (params.status && params.status !== 'All') query.append('status', params.status);
+  if (params.search) query.append('search', params.search);
+
+  const res = await fetch(`${API_BASE_URL}/crm/leads?${query.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(data.message || 'Failed to fetch bulk leads');
+    err.status = res.status;
+    throw err;
+  }
+  return data.data || [];
+};
+
+/**
+ * Create a new bulk/event inquiry lead (Admin protected)
+ */
+export const createCrmLead = async (leadData, token) => {
+  const res = await fetch(`${API_BASE_URL}/crm/leads`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(leadData),
+  });
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to create inquiry lead');
+  return data.data;
+};
+
+/**
+ * Update lead status, quote, or notes (Admin protected)
+ */
+export const updateCrmLead = async (id, updates, token) => {
+  const res = await fetch(`${API_BASE_URL}/crm/leads/${id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(updates),
+  });
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to update lead');
+  return data.data;
+};
+
+/**
+ * Delete a bulk inquiry lead (Admin protected)
+ */
+export const deleteCrmLead = async (id, token) => {
+  const res = await fetch(`${API_BASE_URL}/crm/leads/${id}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Failed to delete lead');
+  return data;
 };

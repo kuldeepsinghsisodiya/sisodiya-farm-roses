@@ -7,6 +7,7 @@ import orderRoutes from './routes/orderRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import authRoutes from './routes/authRoutes.js';
+import crmRoutes from './routes/crmRoutes.js';
 import Product from './models/Product.js';
 
 // Load environment variables
@@ -60,6 +61,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/crm', crmRoutes);
 
 // Health & System Info
 app.get('/api/health', async (req, res) => {
