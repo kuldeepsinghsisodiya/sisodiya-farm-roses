@@ -1838,7 +1838,7 @@ export const AdminDashboard = () => {
                       <div className="flex items-start justify-between gap-2 border-b border-[#f4eee1] pb-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <h3 className="font-serif font-bold text-base text-[#132820] truncate">
+                            <h3 className="font-serif font-bold text-base text-[#132820] truncate capitalize">
                               {cust.name || 'Valued Buyer'}
                             </h3>
                             {isRegular && (
